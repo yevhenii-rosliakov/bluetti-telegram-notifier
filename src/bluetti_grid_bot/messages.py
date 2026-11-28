@@ -35,6 +35,8 @@ from .schedule import KYIV, Schedule, Slot
 from .storage import Outage
 
 BAR_WIDTH = 10
+# On battery the station reports small AC loads as 0 W; /status says "under this" instead.
+SMALL_LOAD_W = 70
 # Before a planned outage, mention that the battery is not charged enough below this.
 LOW_SOC_BEFORE_PLANNED = 50
 # /stats lists at most this many days one by one.
@@ -279,7 +281,10 @@ class Formatter:
                 lines.append(
                     t("status_runtime", runtime=self.duration(timedelta(minutes=r.runtime_min)))
                 )
-            lines.append(t("status_ac_load", value=_num(r.ac_load_w)))
+            if effective is GridState.BATTERY and r.ac_load_w == 0:
+                lines.append(t("status_ac_load_small", value=SMALL_LOAD_W))
+            else:
+                lines.append(t("status_ac_load", value=_num(r.ac_load_w)))
             if r.dc_load_w:
                 lines.append(t("status_dc_load", value=_num(r.dc_load_w)))
             lines.append(t("status_grid_in", value=_num(r.grid_w)))

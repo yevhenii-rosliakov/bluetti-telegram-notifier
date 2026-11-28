@@ -30,6 +30,7 @@
   "status_soc": "Заряд станції: {soc}%",
   "status_runtime": "До розряду: ≈ {runtime}",
   "status_ac_load": "Навантаження розеток станції: {value} Вт",
+  "status_ac_load_small": "Навантаження розеток станції: менше {value} Вт",
   "status_dc_load": "Навантаження DC: {value} Вт",
   "status_grid_in": "Вхід з мережі: {value} Вт",
   "status_ac_off_warning": "⚠️ AC-вихід станції вимкнено: під час відключення розетки станції не живитимуться.",
