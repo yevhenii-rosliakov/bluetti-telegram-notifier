@@ -15,7 +15,7 @@ power station as the sensor. It polls the station through the BLUETTI cloud and 
 - 📅 **Weekly summary** — every Monday at 09:00 (`WEEKLY_SUMMARY`): outages, time without power, longest outage, compared with the week before
 - ⏰ **Planned outage schedule** (optional, Kyiv / Kyiv region / Dnipro / Odesa) — a warning before a planned outage, a message when a new schedule is published or changed, and "on the schedule" / "not on the schedule" when the power goes out
 
-Commands: `/status` (current state + last 7 days), `/stats [days]` (statistics with a breakdown by day and hour, default 30 days), `/schedule` (planned outages for today and tomorrow), `/history [n]`, `/help`. Several stations per account are supported.
+Commands: `/status` (current state + last 7 days), `/stats [days]` (statistics with a chart by day and hour, default 30 days), `/schedule` (planned outages for today and tomorrow), `/history [n]`, `/help`. Several stations per account are supported.
 
 ### Planned outage schedule
 

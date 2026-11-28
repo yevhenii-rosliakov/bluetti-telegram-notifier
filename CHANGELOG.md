@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `/stats` sends a chart: hours without power per day and how often each hour of the
+  day is out. The summary is the caption; if the chart can't be drawn, the text report is
+  sent as before.
 - The warning before a planned outage reminds to switch off the heater, the boiler and
   other power-hungry appliances.
 - Several warnings before a planned outage: `SCHEDULE_WARN_MINUTES=60,15`.

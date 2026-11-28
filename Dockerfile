@@ -27,6 +27,7 @@ ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     STATE_DIR=/data \
+    MPLCONFIGDIR=/tmp/matplotlib \
     HTTP_PORT=8080
 
 RUN useradd --system --uid 10001 --user-group --no-create-home --home-dir /nonexistent \

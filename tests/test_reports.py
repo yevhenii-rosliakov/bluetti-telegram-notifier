@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from bluetti_grid_bot import stats
+from bluetti_grid_bot import charts, stats
 from bluetti_grid_bot.config import ConfigError, load_settings
 from bluetti_grid_bot.events import BatteryFull, GridLost
 from bluetti_grid_bot.messages import Formatter, Translator
@@ -180,6 +180,24 @@ def test_stats_report() -> None:
     # 14-15 Kyiv out on all 3 days, 15-16 on one of them.
     assert "14–16 ███████░░░ 67%" in text
     assert fmt().stats_report([], [], now, 3) == fmt().t("status_no_stations")
+
+
+def test_stats_caption_has_summary_but_no_breakdown() -> None:
+    now = at(3 * 24 * 60)
+    o = [outage(0, 60), outage(1440, 1560, 2), outage(2880, 2940, 3)]
+    first = fmt().stats_caption(HOME, o, now, 3, first=True, titled=False)
+    assert first.startswith("📊 Last 3 days\n\nOutages: 3\n")
+    assert "By day" not in first
+    assert "By hour" not in first
+    other = fmt().stats_caption(HOME, o, now, 3, first=False, titled=True)
+    assert other.startswith("🏠 Home\nOutages: 3")
+
+
+def test_stats_chart_is_png() -> None:
+    now = at(3 * 24 * 60)
+    o = [outage(0, 60), outage(1440, 1560, 2)]
+    png = charts.stats_chart(o, now, 400, KYIV, Translator("uk"))
+    assert png.startswith(b"\x89PNG")
 
 
 def test_weekly_summary() -> None:
