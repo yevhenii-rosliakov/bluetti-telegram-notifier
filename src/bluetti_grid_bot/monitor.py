@@ -12,6 +12,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Protocol
 
+from . import charts
 from .auth import AuthError, AuthExpiredError
 from .cloud import CloudError, StateSource
 from .config import Settings, Site
@@ -507,6 +508,32 @@ class Monitor:
         sns = [st.sn for st in self.stations]
         outages = self.storage.outages_since(now - timedelta(days=days), sns)
         return self.formatter.stats_report(self.stations, outages, now, days)
+
+    async def stats_charts(self, days: int) -> list[tuple[str, bytes | None]]:
+        """/stats as (caption, chart PNG) per station; no chart for a station without outages.
+
+        Empty when there are no stations or a chart failed: send ``stats_text`` instead.
+        """
+        now = self._now()
+        f = self.formatter
+        outages = self.storage.outages_since(
+            now - timedelta(days=days), [s.sn for s in self.stations]
+        )
+        items: list[tuple[str, bytes | None]] = []
+        for i, st in enumerate(self.stations):
+            own = [o for o in outages if o.sn == st.sn]
+            caption = f.stats_caption(
+                st, own, now, days, first=i == 0, titled=len(self.stations) > 1
+            )
+            png = None
+            if own:
+                try:
+                    png = await asyncio.to_thread(charts.stats_chart, own, now, days, f.tz, f.t)
+                except Exception:
+                    log.exception("Could not draw the /stats chart")
+                    return []
+            items.append((caption, png))
+        return items
 
     def schedule_text(self) -> str:
         now = self._now()

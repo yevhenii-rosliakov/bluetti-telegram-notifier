@@ -16,7 +16,7 @@ from aiogram.exceptions import (
     TelegramServerError,
 )
 from aiogram.filters import Command, CommandObject, CommandStart
-from aiogram.types import BotCommand, Message
+from aiogram.types import BotCommand, BufferedInputFile, Message
 
 from .health import Metrics
 from .messages import Translator
@@ -107,7 +107,15 @@ def build_router(monitor: Monitor, allowed_chat_ids: frozenset[int]) -> Router:
 
     @router.message(Command("stats"))
     async def stats(message: Message, command: CommandObject) -> None:
-        await message.answer(monitor.stats_text(parse_stats_days(command)))
+        days = parse_stats_days(command)
+        items = await monitor.stats_charts(days)
+        if not items:
+            await message.answer(monitor.stats_text(days))
+        for caption, png in items:
+            if png is None:
+                await message.answer(caption)
+            else:
+                await message.answer_photo(BufferedInputFile(png, "stats.png"), caption=caption)
 
     @router.message(Command("schedule"))
     async def schedule(message: Message) -> None:

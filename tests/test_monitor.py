@@ -522,6 +522,25 @@ async def test_grid_lost_has_no_typical_outage_hint(tmp_path: Path, storage: Sto
     assert sender.sent[-1].splitlines()[-1] == "Estimated runtime: 10 h"
     assert "median" not in m.status_text()
     assert m.stats_text(30).startswith("📊 Last 30 days\n\nOutages: 4")
+    [(caption, png)] = await m.stats_charts(30)
+    assert caption.startswith("📊 Last 30 days\n\nOutages: 4")
+    assert png is not None
+    assert png.startswith(b"\x89PNG")
+
+
+async def test_stats_charts_falls_back_to_text(
+    tmp_path: Path, storage: Storage, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    storage.start_outage(SN, T0 - timedelta(days=1), None)
+    m, src, _, clock = make_monitor(tmp_path, storage, notify_startup=False)
+    await m.start()
+    await poll(m, src, clock, {SN: make_sample(grid=0, ac=0)})
+
+    def broken(*_: object) -> bytes:
+        raise RuntimeError("no fonts")
+
+    monkeypatch.setattr("bluetti_grid_bot.charts.stats_chart", broken)
+    assert await m.stats_charts(30) == []
 
 
 async def test_schedule_service_fetches_and_persists(tmp_path: Path, storage: Storage) -> None:

@@ -336,7 +336,21 @@ class Formatter:
             blocks.append(self._station_report(st, own, now, days, len(stations) > 1))
         return "\n\n".join(blocks)
 
-    def _station_report(
+    def stats_caption(
+        self,
+        st: Station,
+        outages: Sequence[Outage],
+        now: datetime,
+        days: int,
+        *,
+        first: bool,
+        titled: bool,
+    ) -> str:
+        """The /stats summary of one station, without the breakdowns (the chart shows them)."""
+        head = [self.t("stats_title", days=days), ""] if first else []
+        return "\n".join([*head, self._station_summary(st, outages, now, days, titled)])
+
+    def _station_summary(
         self, st: Station, outages: Sequence[Outage], now: datetime, days: int, titled: bool
     ) -> str:
         t = self.t
@@ -344,8 +358,15 @@ class Formatter:
         lines += self._summary_lines(stats.summarize(outages, now, days))
         if typical := stats.typical_duration(outages):
             lines.append(t("stats_typical", duration=self.duration(typical)))
+        return "\n".join(lines)
+
+    def _station_report(
+        self, st: Station, outages: Sequence[Outage], now: datetime, days: int, titled: bool
+    ) -> str:
+        t = self.t
+        lines = [self._station_summary(st, outages, now, days, titled)]
         if not outages:
-            return "\n".join(lines)
+            return lines[0]
 
         listed = min(days, STATS_DAYS_LISTED)
         lines += ["", t("stats_by_day", days=listed)]
