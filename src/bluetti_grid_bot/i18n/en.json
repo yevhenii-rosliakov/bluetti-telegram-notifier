@@ -30,6 +30,7 @@
   "status_soc": "Battery: {soc}%",
   "status_runtime": "Runtime: ≈ {runtime}",
   "status_ac_load": "Load on station outlets: {value} W",
+  "status_ac_load_small": "Load on station outlets: under {value} W",
   "status_dc_load": "DC load: {value} W",
   "status_grid_in": "Grid input: {value} W",
   "status_ac_off_warning": "⚠️ The station's AC output is off: its outlets will not be powered during an outage.",

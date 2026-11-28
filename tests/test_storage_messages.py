@@ -198,6 +198,15 @@ def test_status_on_grid_with_fixture() -> None:
     assert "Station online: yes" in text
     assert "Last successful poll: 15:30" in text
     assert "Runtime" not in text  # only shown on battery
+
+
+def test_status_on_battery_zero_load_reads_as_small() -> None:
+    # The station reports small loads as 0 W while on battery.
+    state = DeviceState(SN, baseline_pending=False, power=GridState.BATTERY, power_since=at(0))
+    text = fmt().status(
+        [view(state, Reading(soc=76, grid_w=0, ac_load_w=0))], at(91), auth_expired=False
+    )
+    assert "Load on station outlets: under 70 W" in text
     assert "ECO" not in text
 
 
