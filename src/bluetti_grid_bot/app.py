@@ -114,6 +114,7 @@ def _state_source(s: Settings, c: _Cloud) -> MultiStateSource:
                 names=s.bluetti_device_names,
                 site=sc.site.id,
                 site_name=sc.site.name,
+                last_alive=s.bluetti_last_alive_fallback,
             )
             for sc in c.sites
         }

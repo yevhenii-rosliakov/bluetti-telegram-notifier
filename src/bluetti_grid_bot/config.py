@@ -155,6 +155,8 @@ class Settings(BaseSettings):
     bluetti_gateway_probe_order: CsvStr = Field(default_factory=lambda: list(GATEWAYS))
     bluetti_device_sns: CsvStr = Field(default_factory=list)
     bluetti_device_names: Annotated[dict[str, str], NoDecode] = Field(default_factory=dict)
+    # Read the powers from the BLUETTI app's endpoint when deviceStates reports 0 W.
+    bluetti_last_alive_fallback: bool = True
     # Several stations, each with its own login: ids here, settings in BLUETTI_<ID>_*.
     bluetti_stations: CsvStr = Field(default_factory=list)
     bluetti_site_vars: dict[str, dict[str, str]] = Field(
