@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Optional `BLUETTI_USERNAME` / `BLUETTI_PASSWORD` (per station `BLUETTI_<ID>_USERNAME` /
+  `_PASSWORD`): when there is no refresh token or BLUETTI stops accepting it, the bot signs
+  in again by itself, so `login` is no longer needed. A rejected password is not retried
+  until restart.
 - `/stats` sends a chart: hours without power per day and how often each hour of the
   day is out. The summary is the caption; if the chart can't be drawn, the text report is
   sent as before.

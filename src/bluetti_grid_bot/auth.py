@@ -7,6 +7,11 @@ new token into ``.env``).
 
 With ``BLUETTI_STATIONS`` every station (site) has its own login: its tokens are stored
 under its id and seeded from ``BLUETTI_<ID>_REFRESH_TOKEN``.
+
+Optional ``BLUETTI_USERNAME`` / ``BLUETTI_PASSWORD``: when there is no refresh token, or the
+SSO stops accepting it, the bot signs in by itself the way the SSO login page does and
+exchanges the resulting authorization code. A rejected password is not retried until the
+process restarts, so a wrong password can't lock the account.
 """
 
 from __future__ import annotations
@@ -15,6 +20,7 @@ import asyncio
 import hashlib
 import json
 import logging
+import secrets
 import time
 import urllib.parse
 from collections.abc import Awaitable, Callable
@@ -46,6 +52,19 @@ class TransientAuthError(AuthError):
     """Network / server problem; retry later."""
 
 
+class CredentialsRejectedError(AuthExpiredError):
+    """The SSO rejected BLUETTI_USERNAME / BLUETTI_PASSWORD."""
+
+
+@dataclass(frozen=True, slots=True)
+class Credentials:
+    username: str
+    password: str
+
+    def __repr__(self) -> str:
+        return f"Credentials(username={self.username!r}, password='**********')"
+
+
 @dataclass(frozen=True, slots=True)
 class OAuthClient:
     sso_url: str
@@ -67,6 +86,14 @@ class OAuthClient:
             }
         )
         return f"{self.sso_url.rstrip('/')}/oauth2/grant?{query}"
+
+    @property
+    def authentication_url(self) -> str:
+        """Where the SSO login page posts the account and password."""
+        return self.sso_url.rstrip("/") + "/oauth2/authentication"
+
+    def login_page_url(self, state: str) -> str:
+        return self.authorize_url(state).replace("/oauth2/grant?", "/oauth2/login?", 1)
 
 
 def extract_code(pasted: str, expected_state: str | None) -> tuple[str, bool]:
@@ -120,6 +147,7 @@ class TokenManager:
         *,
         seed_refresh_token: str | None = None,
         seed_access_token: str | None = None,
+        credentials: Credentials | None = None,
         site: str = "",
         clock: Callable[[], float] = time.time,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -130,6 +158,9 @@ class TokenManager:
         self._storage = storage
         self._seed_refresh = seed_refresh_token
         self._seed_access = seed_access_token
+        self._credentials = credentials
+        # Set when the SSO rejects the credentials: they are not tried again until restart.
+        self._credentials_rejected: str | None = None
         self._site = site
         self._seed_key = scoped(_SEED_KEY, site)
         self._clock = clock
@@ -139,6 +170,8 @@ class TokenManager:
         register_secret(seed_refresh_token)
         register_secret(seed_access_token)
         register_secret(oauth.client_secret)
+        if credentials is not None:
+            register_secret(credentials.password)
 
     def current(self) -> TokenSet | None:
         """Tokens to use now, applying the seed rules. Re-read every time so that a
@@ -171,6 +204,11 @@ class TokenManager:
         )
 
     @property
+    def _creds_vars(self) -> str:
+        prefix = f"BLUETTI_{self._site.upper()}_" if self._site else "BLUETTI_"
+        return f"{prefix}USERNAME / {prefix}PASSWORD"
+
+    @property
     def _login_cmd(self) -> str:
         return "bluetti-grid-bot login" + (f" --station {self._site}" if self._site else "")
 
@@ -182,6 +220,8 @@ class TokenManager:
     async def access_token(self) -> str:
         tokens = self.current()
         if tokens is None:
+            if self._credentials is not None:
+                return await self.refresh()
             raise AuthExpiredError(f"No BLUETTI token: run `{self._login_cmd}` first")
         if self._valid(tokens):
             assert tokens.access_token is not None  # noqa: S101 - narrowed by _valid
@@ -193,26 +233,120 @@ class TokenManager:
         caller (or process) has already replaced it, the new one is returned as-is."""
         async with self._lock:
             tokens = self.current()
-            if tokens is None or not tokens.refresh_token:
-                raise AuthExpiredError(f"No BLUETTI refresh token: run `{self._login_cmd}`")
-            if tokens.access_token and tokens.access_token != stale and self._valid(tokens):
+            if (
+                tokens is not None
+                and tokens.access_token
+                and tokens.access_token != stale
+                and self._valid(tokens)
+            ):
                 return tokens.access_token
+            if tokens is None or not tokens.refresh_token:
+                return await self._password_login(
+                    AuthExpiredError(f"No BLUETTI refresh token: run `{self._login_cmd}`")
+                )
             log.info("Refreshing BLUETTI access token")
-            data = await self._token_request(
-                {
-                    "grant_type": "refresh_token",
-                    "refresh_token": tokens.refresh_token,
-                    "client_id": self._oauth.client_id,
-                    "client_secret": self._oauth.client_secret,
-                },
-                permanent_error=AuthExpiredError,
-            )
+            try:
+                data = await self._token_request(
+                    {
+                        "grant_type": "refresh_token",
+                        "refresh_token": tokens.refresh_token,
+                        "client_id": self._oauth.client_id,
+                        "client_secret": self._oauth.client_secret,
+                    },
+                    permanent_error=AuthExpiredError,
+                )
+            except AuthExpiredError as exc:
+                if self._credentials is not None:
+                    log.warning("BLUETTI refresh token rejected (%s)", exc)
+                return await self._password_login(exc)
             new = _tokens_from_response(data, self._clock(), tokens.refresh_token)
             self._storage.save_tokens(new, self._site)
             if new.refresh_token != tokens.refresh_token:
                 log.info("BLUETTI refresh token rotated; stored the new one")
             assert new.access_token is not None  # noqa: S101 - always set from the answer
             return new.access_token
+
+    async def _password_login(self, cause: AuthExpiredError) -> str:
+        """Sign in with the configured credentials; without them re-raise ``cause``."""
+        if self._credentials is None:
+            raise cause
+        if self._credentials_rejected is not None:
+            raise CredentialsRejectedError(
+                f"BLUETTI rejected {self._creds_vars} ({self._credentials_rejected}); "
+                f"fix them and restart, or run `{self._login_cmd}`"
+            )
+        log.info("Signing in to BLUETTI with %s", self._creds_vars)
+        try:
+            code = await self._authorization_code(self._credentials)
+            tokens = await self.exchange_code(code)
+        except CredentialsRejectedError as exc:
+            self._credentials_rejected = str(exc)
+            raise CredentialsRejectedError(
+                f"BLUETTI rejected {self._creds_vars}: {exc}; "
+                f"fix them and restart, or run `{self._login_cmd}`"
+            ) from exc
+        except TransientAuthError:
+            raise
+        except AuthError as exc:
+            # The code exchange failed: worth another try on the next poll.
+            raise TransientAuthError(f"sign-in with {self._creds_vars} failed: {exc}") from exc
+        log.info("Signed in to BLUETTI; stored the new tokens")
+        assert tokens.access_token is not None  # noqa: S101 - always set from the answer
+        return tokens.access_token
+
+    async def _authorization_code(self, creds: Credentials) -> str:
+        """Do what the SSO login page does: post the account and the SHA-256 of the
+        password, get back the redirect URL carrying the authorization code.
+
+        A separate session keeps the SSO cookies of different accounts apart."""
+        state = secrets.token_urlsafe(16)
+        query = urllib.parse.urlsplit(self._oauth.authorize_url(state)).query
+        params = dict(urllib.parse.parse_qsl(query))
+        form = aiohttp.FormData(
+            {
+                "client_id": params["client_id"],
+                "response_type": "code",
+                "scope": "",
+                "state": state,
+                "redirect_uri": params["redirect_uri"],
+                "encryptedpwd": hashlib.sha256(creds.password.encode()).hexdigest().upper(),
+                "authType": "ACCOUNT",
+                "phoneCountry": "",
+                "username": creds.username,
+                "accountpwd": creds.password,
+            },
+            default_to_multipart=True,  # the SSO answers 415 to a urlencoded form
+        )
+        try:
+            async with aiohttp.ClientSession(cookie_jar=aiohttp.CookieJar()) as sso:
+                async with sso.get(self._oauth.login_page_url(state), timeout=TIMEOUT) as resp:
+                    await resp.read()
+                async with sso.post(
+                    self._oauth.authentication_url, data=form, timeout=TIMEOUT
+                ) as resp:
+                    status = resp.status
+                    text = await resp.text()
+        except (aiohttp.ClientError, TimeoutError) as exc:
+            raise TransientAuthError(f"sign-in request failed: {exc!r}") from exc
+        if status >= 400:
+            # Not an answer about the password: retry on the next poll.
+            raise TransientAuthError(f"sign-in answered HTTP {status}: {text[:200]!r}")
+        try:
+            data = json.loads(text)
+        except ValueError:
+            raise TransientAuthError(f"sign-in answered HTTP {status}: {text[:200]!r}") from None
+        if not isinstance(data, dict):
+            raise TransientAuthError(f"unexpected sign-in answer: {text[:200]!r}")
+        if data.get("msgCode") != 0:
+            raise CredentialsRejectedError(_error_detail(data, text))
+        redirect = data.get("data")
+        if not isinstance(redirect, str):
+            raise TransientAuthError(f"sign-in answer without a redirect URL: {text[:200]!r}")
+        code, state_ok = extract_code(redirect, state)
+        if not state_ok:
+            log.warning("Sign-in redirect has an unexpected state; using its code anyway")
+        register_secret(code)
+        return code
 
     async def exchange_code(self, code: str) -> TokenSet:
         data = await self._token_request(

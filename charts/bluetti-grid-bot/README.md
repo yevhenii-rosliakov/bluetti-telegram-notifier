@@ -214,6 +214,8 @@ variables. Either let the chart create the Secret from `secrets.*`:
 secrets:
   TELEGRAM_BOT_TOKEN: "123456:…"
   BLUETTI_REFRESH_TOKEN: ""
+  BLUETTI_USERNAME: ""
+  BLUETTI_PASSWORD: ""
   DATABASE_URL: ""
   DATABASE_USERNAME: ""
   DATABASE_PASSWORD: ""
@@ -227,6 +229,7 @@ an environment variable**.
 |---|---|---|
 | `TELEGRAM_BOT_TOKEN` | **yes** | Bot token from [@BotFather](https://t.me/BotFather). |
 | `BLUETTI_REFRESH_TOKEN` | no | Printed by `login`. Only *seeds* an empty state; the rotated token in the state wins. Changing the value replaces the stored token on the next restart (useful after a `login` on another machine). Can stay empty if you run `login` in the pod. |
+| `BLUETTI_USERNAME`, `BLUETTI_PASSWORD` | no | Your BLUETTI account. The bot signs in again by itself when the refresh token is missing or rejected, so `login` is not needed. Per station: `BLUETTI_<ID>_USERNAME` / `BLUETTI_<ID>_PASSWORD`. |
 | `BLUETTI_ACCESS_TOKEN` | no | Debugging only. |
 | `BLUETTI_<ID>_REFRESH_TOKEN` | no | Per station with several stations, instead of `BLUETTI_REFRESH_TOKEN` (`stations.<id>.refreshToken` puts it into the chart's Secret). See [Several stations](#several-stations). |
 | `BLUETTI_CLIENT_SECRET` | no | OAuth client secret; the default (Home Assistant integration's public client) is correct. |

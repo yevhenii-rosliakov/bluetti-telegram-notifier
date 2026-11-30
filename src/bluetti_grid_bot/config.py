@@ -65,6 +65,8 @@ SITE_FIELDS = (
     "name",
     "refresh_token",
     "access_token",
+    "username",
+    "password",
     "gateway",
     "device_sns",
     "schedule_provider",
@@ -99,6 +101,9 @@ class Site:
     name: str = ""
     refresh_token: SecretStr | None = None
     access_token: SecretStr | None = None
+    # Optional account login: lets the bot sign in again by itself when the token expires.
+    username: str | None = None
+    password: SecretStr | None = None
     gateway: str = "auto"
     device_sns: tuple[str, ...] = ()
     schedule: ScheduleSource | None = None
@@ -144,6 +149,8 @@ class Settings(BaseSettings):
     # BLUETTI
     bluetti_refresh_token: SecretStr | None = None
     bluetti_access_token: SecretStr | None = None
+    bluetti_username: str | None = None
+    bluetti_password: SecretStr | None = None
     bluetti_gateway: str = "auto"
     bluetti_gateway_probe_order: CsvStr = Field(default_factory=lambda: list(GATEWAYS))
     bluetti_device_sns: CsvStr = Field(default_factory=list)
@@ -326,13 +333,17 @@ class Settings(BaseSettings):
             raise ValueError("must be a postgresql:// URL (leave empty for SQLite)")
         return SecretStr(url)
 
-    @field_validator("database_username")
+    @field_validator("database_username", "bluetti_username")
     @classmethod
     def _empty_str(cls, value: str | None) -> str | None:
         return value.strip() or None if value is not None else None
 
     @field_validator(
-        "bluetti_refresh_token", "bluetti_access_token", "telegram_bot_token", "database_password"
+        "bluetti_refresh_token",
+        "bluetti_access_token",
+        "bluetti_password",
+        "telegram_bot_token",
+        "database_password",
     )
     @classmethod
     def _empty_secret(cls, value: SecretStr | None) -> SecretStr | None:
@@ -361,6 +372,8 @@ class Settings(BaseSettings):
             for name, value in (
                 ("BLUETTI_REFRESH_TOKEN", self.bluetti_refresh_token),
                 ("BLUETTI_ACCESS_TOKEN", self.bluetti_access_token),
+                ("BLUETTI_USERNAME", self.bluetti_username),
+                ("BLUETTI_PASSWORD", self.bluetti_password),
                 ("BLUETTI_DEVICE_SNS", self.bluetti_device_sns),
             )
             if value
@@ -368,9 +381,17 @@ class Settings(BaseSettings):
         if single:
             raise ValueError(
                 f"{', '.join(single)} cannot be used with BLUETTI_STATIONS: set "
-                "BLUETTI_<ID>_REFRESH_TOKEN / BLUETTI_<ID>_DEVICE_SNS for each station instead"
+                "BLUETTI_<ID>_REFRESH_TOKEN / BLUETTI_<ID>_USERNAME / BLUETTI_<ID>_DEVICE_SNS "
+                "etc. for each station instead"
             )
         self.sites  # noqa: B018 - validates the per-station values
+        return self
+
+    @model_validator(mode="after")
+    def _credentials_pairs(self) -> Settings:
+        for site in self.sites:
+            if bool(site.username) != bool(site.password):
+                raise ValueError(f"Set both {site.var('USERNAME')} and {site.var('PASSWORD')}")
         return self
 
     @model_validator(mode="after")
@@ -413,6 +434,8 @@ class Settings(BaseSettings):
                     "",
                     refresh_token=self.bluetti_refresh_token,
                     access_token=self.bluetti_access_token,
+                    username=self.bluetti_username,
+                    password=self.bluetti_password,
                     gateway=self.bluetti_gateway,
                     device_sns=tuple(self.bluetti_device_sns),
                     schedule=self._schedule_source({}, ""),
@@ -443,6 +466,8 @@ class Settings(BaseSettings):
             name=values.get("name", "").strip(),
             refresh_token=_secret(values.get("refresh_token")),
             access_token=_secret(values.get("access_token")),
+            username=(values.get("username") or "").strip() or None,
+            password=_secret(values.get("password")),
             gateway=gateway,
             device_sns=tuple(_split(values.get("device_sns", ""))),
             schedule=self._schedule_source(values, sid),

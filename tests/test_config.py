@@ -214,9 +214,30 @@ def test_stations_from_environment_and_env_file(
     assert s.site("new") == Site("new", gateway=GATEWAYS["eu"])
 
 
+def test_credentials_single_and_per_station(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    s = make_settings(tmp_path, bluetti_username=" me@example.com ", bluetti_password="pw")
+    (site,) = s.sites
+    assert site.username == "me@example.com"
+    assert site.password is not None
+    assert site.password.get_secret_value() == "pw"
+    assert s.masked()["bluetti_password"] == "**********"
+    monkeypatch.setenv("BLUETTI_STATIONS", "home")
+    monkeypatch.setenv("BLUETTI_HOME_USERNAME", "home@example.com")
+    monkeypatch.setenv("BLUETTI_HOME_PASSWORD", "home-pw")
+    (home,) = load_settings(_env_file=None).sites
+    assert home.username == "home@example.com"
+    assert home.password is not None
+    assert home.password.get_secret_value() == "home-pw"
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
+        ({"BLUETTI_USERNAME": "me@example.com"}, "BLUETTI_PASSWORD"),
+        ({"BLUETTI_STATIONS": "home", "BLUETTI_HOME_PASSWORD": "pw"}, "BLUETTI_HOME_USERNAME"),
+        ({"BLUETTI_STATIONS": "home", "BLUETTI_USERNAME": "x"}, "BLUETTI_USERNAME"),
         ({"BLUETTI_STATIONS": "home,home"}, "unique"),
         ({"BLUETTI_STATIONS": "my_home"}, "letters and digits"),
         ({"BLUETTI_STATIONS": "home", "BLUETTI_HOME_GATEWAY": "mars"}, "BLUETTI_HOME_GATEWAY"),

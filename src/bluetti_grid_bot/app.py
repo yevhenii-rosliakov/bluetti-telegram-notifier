@@ -16,7 +16,7 @@ from aiogram import Bot, Dispatcher
 from aiogram.exceptions import TelegramAPIError, TelegramUnauthorizedError
 
 from . import __version__
-from .auth import AuthError, OAuthClient, TokenManager, extract_code
+from .auth import AuthError, Credentials, OAuthClient, TokenManager, extract_code
 from .cloud import BluettiCloud, CloudError, MultiStateSource, PollingStateSource, gateway_name
 from .config import ConfigError, ScheduleSource, Settings, Site
 from .detector import classify
@@ -66,6 +66,12 @@ class _Cloud:
     sites: list[_SiteClient]
 
 
+def _credentials(site: Site) -> Credentials | None:
+    if site.username and site.password:
+        return Credentials(site.username, site.password.get_secret_value())
+    return None
+
+
 @asynccontextmanager
 async def _cloud(s: Settings, sites: Sequence[Site] | None = None) -> AsyncIterator[_Cloud]:
     """Storage, HTTP session and one cloud client per site (default: all configured)."""
@@ -87,6 +93,7 @@ async def _cloud(s: Settings, sites: Sequence[Site] | None = None) -> AsyncItera
                     seed_access_token=(
                         site.access_token.get_secret_value() if site.access_token else None
                     ),
+                    credentials=_credentials(site),
                     site=site.id,
                 )
                 cloud = BluettiCloud.for_site(
