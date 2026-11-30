@@ -59,6 +59,8 @@ All notable changes to this project are documented here. The format follows
   Counters start at 0, so `increase()` sees the first event.
 
 ### Fixed
+- "Power is back" was missed while the station charged with its grid input reported as
+  0 W: a time-to-full estimate (`ChgFullTime`) now counts as charging, so the grid is back.
 - `ats` mode: a small load that the station reports as 0 W no longer counts as "power is back"
   during an outage. Below 98 % SOC the outage ends only when the station starts charging.
 - The runtime estimate is hidden while the station has none (it reports 5994 minutes, shown

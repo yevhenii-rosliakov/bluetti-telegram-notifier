@@ -670,6 +670,23 @@ def test_zero_load_without_charging_is_not_a_restore() -> None:
     assert (ev.at, ev.outage_start) == (at(15), at(1))
 
 
+def test_charging_with_zero_grid_input_is_a_restore() -> None:
+    # Real readings from 2026-11-30, 19:09-19:12: charging, but GridAllTotalPower stays 0.
+    s = baseline(ATS, GRID_IDLE)
+    s, _ = run(ATS, [ON_BATTERY, ON_BATTERY], s, start=1)
+    on_battery = make_sample(grid=0, ac=0, soc=52, DsgFullTime="306", ChgFullTime="0")
+    charging = [
+        make_sample(grid=0, ac=0, soc=52, DsgFullTime="0", ChgFullTime="90"),
+        make_sample(grid=0, ac=0, soc=53, DsgFullTime="0", ChgFullTime="54"),
+    ]
+    s, events = run(ATS, [on_battery, *charging], s, start=3)
+    ((_, ev),) = events
+    assert isinstance(ev, GridRestored)
+    assert (ev.at, ev.outage_start) == (at(4), at(1))  # dated at the first charging poll
+    c = classify(charging[0].reading, ATS, None, GridState.BATTERY)
+    assert "charging (90 min to full)" in c.reason
+
+
 def test_restart_during_zero_load_keeps_the_outage() -> None:
     s = baseline(ATS, GRID_IDLE)
     s, _ = run(ATS, [ON_BATTERY, ON_BATTERY], s, start=1)
