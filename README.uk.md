@@ -329,6 +329,7 @@ docker compose run --rm bot check
 | `BLUETTI_GATEWAY_PROBE_ORDER` | `eu,global,us` | порядок пошуку для `auto` |
 | `BLUETTI_DEVICE_SNS` | порожньо = всі | серійні номери через кому |
 | `BLUETTI_DEVICE_NAMES` | — | `SN1=Мамина квартира,SN2=Гараж`; показуються, коли станцій кілька |
+| `BLUETTI_LAST_ALIVE_FALLBACK` | `true` | коли `deviceStates` повертає 0 Вт для входу з мережі й навантаження AC, брати потужності з `getDeviceLastAlive` (endpoint застосунку BLUETTI, не з API для HA). З 2026-11-28 `deviceStates` повертає 0 Вт, навіть коли станція заряджається або живить навантаження. |
 | `BLUETTI_STATIONS` | — | кілька станцій із власними входами: `home,cottage`; далі `BLUETTI_<ID>_NAME`, `_REFRESH_TOKEN`, `_GATEWAY`, `_DEVICE_SNS` для кожної, див. [Кілька станцій](#кілька-станцій-у-різних-місцях) |
 | `BLUETTI_SSO_URL` | `https://sso.bluettipower.com` | |
 | `BLUETTI_CLIENT_ID` | `HomeAssistant` | публічний клієнт інтеграції HA |

@@ -283,6 +283,7 @@ can be added here, except the ones the chart sets itself (`STATE_DIR`, `HTTP_POR
 | `BLUETTI_GATEWAY_PROBE_ORDER` | `eu,global,us` | Order in which `auto` probes gateways. |
 | `BLUETTI_DEVICE_SNS` | all | Serial numbers to monitor, comma-separated. Empty = all cloud-capable stations of the account. |
 | `BLUETTI_DEVICE_NAMES` | — | Display names: `SN1=Mom's flat,SN2=Garage`; shown when several stations are monitored. |
+| `BLUETTI_LAST_ALIVE_FALLBACK` | `true` | When `deviceStates` reports 0 W for grid input and AC load, read the powers from the BLUETTI app's endpoint (`getDeviceLastAlive`). |
 | `BLUETTI_STATIONS` | ids of `stations` | Several stations with their own logins. Usually generated from the `stations` map, see [Several stations](#several-stations). |
 | `BLUETTI_SSO_URL` | `https://sso.bluettipower.com` | Change only if you know why. |
 | `BLUETTI_CLIENT_ID` | `HomeAssistant` | OAuth client of the Home Assistant integration. |
