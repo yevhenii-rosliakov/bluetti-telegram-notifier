@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Optional `BLUETTI_USERNAME` / `BLUETTI_PASSWORD` (per station `BLUETTI_<ID>_USERNAME` /
+  `_PASSWORD`): when there is no refresh token or BLUETTI stops accepting it, the bot signs
+  in again by itself, so `login` is no longer needed. A rejected password is not retried
+  until restart.
 - `BLUETTI_LAST_ALIVE_FALLBACK` (on by default): when `deviceStates` reports 0 W for grid input
   and AC load, the powers are read from `getDeviceLastAlive`, the BLUETTI app's endpoint. Since
   2026-11-28 the cloud reports 0 W there while the app shows live values. Stale data (the same

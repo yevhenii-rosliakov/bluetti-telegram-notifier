@@ -149,6 +149,17 @@ Notes:
   again" once and retries every 5 minutes. A `login` run against the same `STATE_DIR` is
   picked up without a restart.
 
+### Signing in again automatically (optional)
+
+Set `BLUETTI_USERNAME` and `BLUETTI_PASSWORD` (with several stations:
+`BLUETTI_<ID>_USERNAME` / `BLUETTI_<ID>_PASSWORD`) and the bot signs in by itself when it has
+no refresh token or BLUETTI stops accepting it, so you never have to run `login` again; with
+them, the first `login` is optional too. It submits the same form as the BLUETTI sign-in page,
+which is not an official API and may stop working if BLUETTI changes that page. If BLUETTI
+rejects the password, the bot reports the expired login and does not try that password again
+until it restarts, so a wrong password can't lock the account. Store them as secrets (`.env`
+is not committed; in Kubernetes put them into the Secret).
+
 ## Several stations in different places
 
 The bot can watch several stations at once, e.g. one at home and one at the cottage. Every

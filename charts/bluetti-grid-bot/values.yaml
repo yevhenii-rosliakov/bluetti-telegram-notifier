@@ -74,6 +74,10 @@ stations: {}
 secrets:
   TELEGRAM_BOT_TOKEN: ""
   BLUETTI_REFRESH_TOKEN: ""
+  # Optional: the bot signs in again by itself when the refresh token stops working.
+  # Per station: BLUETTI_<ID>_USERNAME / BLUETTI_<ID>_PASSWORD (any key here is rendered).
+  BLUETTI_USERNAME: ""
+  BLUETTI_PASSWORD: ""
   BLUETTI_ACCESS_TOKEN: ""
   BLUETTI_CLIENT_SECRET: ""
   # postgresql://user:password@host:5432/db; empty = SQLite on the volume below.

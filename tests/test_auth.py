@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import hashlib
+import re
 import urllib.parse
 from collections.abc import AsyncIterator
 from typing import Any
 
 import aiohttp
 import pytest
-from aioresponses import aioresponses
+from aioresponses import CallbackResult, aioresponses
 from yarl import URL
 
 from bluetti_grid_bot.auth import (
     AuthError,
     AuthExpiredError,
+    Credentials,
+    CredentialsRejectedError,
     OAuthClient,
     TokenManager,
     TransientAuthError,
@@ -27,6 +31,9 @@ OAUTH = OAuthClient(
     redirect_uri="https://my.home-assistant.io/redirect/oauth",
 )
 TOKEN_URL = "https://sso.example.test/oauth2/token"
+AUTH_URL = "https://sso.example.test/oauth2/authentication"
+LOGIN_PAGE = re.compile(r"^https://sso\.example\.test/oauth2/login\?")
+CREDS = Credentials("me@example.com", "s3cret")
 
 
 class Clock:
@@ -292,6 +299,116 @@ async def test_env_access_token_only(session: aiohttp.ClientSession, storage: St
     assert await tm.access_token() == "DEBUG-ACCESS"
     with pytest.raises(AuthExpiredError):
         await tm.refresh(stale="DEBUG-ACCESS")
+
+
+# sign-in with BLUETTI_USERNAME / BLUETTI_PASSWORD
+
+
+def _sso_login_ok(m: aioresponses, code: str = "ab%252Bcd") -> None:
+    """Mock the login page and a successful account check; the redirect carries the
+    state the bot sent, which aioresponses can't see, so a callback echoes it."""
+    m.get(LOGIN_PAGE, body="<html></html>")
+
+    def answer(url: URL, **kwargs: Any) -> Any:
+        fields = {f[0]["name"]: f[2] for f in kwargs["data"]._fields}
+        assert fields["username"] == "me@example.com"
+        assert fields["encryptedpwd"] == hashlib.sha256(b"s3cret").hexdigest().upper()
+        assert fields["authType"] == "ACCOUNT"
+        assert fields["client_id"] == "HomeAssistant"
+        redirect = (
+            f"https://my.home-assistant.io/redirect/oauth?code={code}&state={fields['state']}"
+        )
+        return CallbackResult(payload={"msgCode": 0, "data": redirect})
+
+    m.post(AUTH_URL, callback=answer)
+
+
+async def test_credentials_used_when_there_is_no_token(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    tm = manager(session, storage, credentials=CREDS)
+    with aioresponses() as m:
+        _sso_login_ok(m)
+        m.post(TOKEN_URL, payload={"access_token": "AT", "refresh_token": "RT"})
+        assert await tm.access_token() == "AT"
+        form = sent_form(m)
+    assert form["grant_type"] == "authorization_code"
+    assert form["code"] == "ab%2Bcd"  # decoded once, like a pasted redirect
+    stored = storage.get_tokens()
+    assert stored is not None
+    assert stored.refresh_token == "RT"
+
+
+async def test_credentials_used_when_refresh_token_is_rejected(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    storage.save_tokens(TokenSet(None, "DEAD", 0.0, 0.0))
+    tm = manager(session, storage, credentials=CREDS)
+    with aioresponses() as m:
+        m.post(TOKEN_URL, status=400, payload={"error": "invalid_grant"})
+        _sso_login_ok(m)
+        m.post(TOKEN_URL, payload={"access_token": "AT2", "refresh_token": "RT2"})
+        assert await tm.refresh() == "AT2"
+    stored = storage.get_tokens()
+    assert stored is not None
+    assert stored.refresh_token == "RT2"
+
+
+async def test_rejected_credentials_are_not_retried(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    tm = manager(session, storage, credentials=CREDS)
+    with aioresponses() as m:
+        m.get(LOGIN_PAGE, body="<html></html>")
+        m.post(
+            AUTH_URL,
+            payload={"msgCode": 20003006, "message": "The account does not exist."},
+        )
+        with pytest.raises(CredentialsRejectedError, match="does not exist"):
+            await tm.access_token()
+        with pytest.raises(CredentialsRejectedError, match="restart"):
+            await tm.access_token()
+        assert len(m.requests[("POST", URL(AUTH_URL))]) == 1
+
+
+async def test_sign_in_network_error_is_transient(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    tm = manager(session, storage, credentials=CREDS)
+    with aioresponses() as m:
+        m.get(LOGIN_PAGE, exception=aiohttp.ClientConnectionError("boom"))
+        with pytest.raises(TransientAuthError):
+            await tm.access_token()
+        _sso_login_ok(m)
+        m.post(TOKEN_URL, payload={"access_token": "AT"})
+        assert await tm.access_token() == "AT"
+
+
+async def test_sign_in_http_error_is_transient_and_retried(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    tm = manager(session, storage, credentials=CREDS)
+    with aioresponses() as m:
+        m.get(LOGIN_PAGE, body="<html></html>")
+        m.post(AUTH_URL, status=415, body="Unsupported Media Type")
+        with pytest.raises(TransientAuthError, match="415"):
+            await tm.access_token()
+        _sso_login_ok(m)
+        m.post(TOKEN_URL, payload={"access_token": "AT"})
+        assert await tm.access_token() == "AT"
+
+
+async def test_sign_in_form_is_multipart(session: aiohttp.ClientSession, storage: Storage) -> None:
+    with aioresponses() as m:
+        _sso_login_ok(m)
+        m.post(TOKEN_URL, payload={"access_token": "AT"})
+        await manager(session, storage, credentials=CREDS).access_token()
+        form = m.requests[("POST", URL(AUTH_URL))][0].kwargs["data"]
+    assert form.is_multipart  # the SSO answers 415 to a urlencoded form
+
+
+def test_credentials_repr_hides_password() -> None:
+    assert "s3cret" not in repr(CREDS)
 
 
 def test_tokens_are_redacted_from_logs(storage: Storage) -> None:
