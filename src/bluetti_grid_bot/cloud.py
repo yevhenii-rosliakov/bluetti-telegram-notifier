@@ -25,6 +25,18 @@ MSG_TOKEN_EXPIRED = 805
 DEVICES_PATH = "/api/bluiotdata/ha/v2/devices"
 BIND_PATH = "/api/bluiotdata/ha/v1/bindDevices"
 STATES_PATH = "/api/bluiotdata/ha/v1/deviceStates"
+# The BLUETTI app's live-values endpoint, not part of the HA API. Since 2026-11-28
+# deviceStates answers 0 W for the powers while this one still has them.
+LAST_ALIVE_PATH = "/api/bluiotdata/realtime/v1/getDeviceLastAlive"
+# getDeviceLastAlive field -> deviceStates fnCode it stands in for.
+LAST_ALIVE_POWERS = {
+    "powerGridIn": "GridAllTotalPower",
+    "powerAcOut": "ACLoadAllTotalPower",
+    "powerDcOut": "DCLoadAllTotalPower",
+    "powerPvIn": "PVAllTotalPower",
+}
+# getDeviceLastAlive data whose timestamp has not changed for this long is stale.
+LAST_ALIVE_STALE_S = 300.0
 # Don't rebind more often than this when a station keeps answering with no data
 # (an offline station also has an empty stateList).
 REBIND_MIN_INTERVAL_S = 300.0
@@ -170,6 +182,13 @@ class BluettiCloud:
             samples.append(Sample.from_raw(str(item["sn"]), str(item.get("online")) == "1", raw))
         return samples
 
+    async def last_alive(self, sn: str) -> dict[str, str]:
+        """Live values of one station from the BLUETTI app's endpoint (see LAST_ALIVE_PATH)."""
+        data = await self._call("POST", LAST_ALIVE_PATH, json_body={"deviceSn": sn})
+        if not isinstance(data, dict):
+            return {}
+        return {str(k): str(v) for k, v in data.items() if v is not None}
+
     async def _call(
         self,
         method: str,
@@ -248,6 +267,13 @@ class BluettiCloud:
         return envelope
 
 
+def _watts(value: str) -> float:
+    try:
+        return float(value)
+    except ValueError:
+        return 0.0
+
+
 def _compact(value: Any) -> str:
     return "-" if value is None else json.dumps(value, ensure_ascii=False, separators=(",", ":"))
 
@@ -287,6 +313,7 @@ class PollingStateSource:
         names: dict[str, str] | None = None,
         site: str = "",
         site_name: str = "",
+        last_alive: bool = True,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
@@ -295,6 +322,11 @@ class PollingStateSource:
         self._names = names or {}
         self._site = site
         self._site_name = site_name
+        self._last_alive = last_alive
+        # sn -> (getDeviceLastAlive timestamp, clock() when it was first seen)
+        self._alive_seen: dict[str, tuple[str, float]] = {}
+        # Stations whose powers currently come from getDeviceLastAlive (logged on change).
+        self._alive_used: set[str] = set()
         self._clock = clock
         self._sleep = sleep
         self._stations: list[Station] = []
@@ -365,7 +397,55 @@ class PollingStateSource:
                 log.warning("bindDevices failed: %s", exc)
             else:
                 by_sn.update({s.sn: s for s in await self._cloud.device_states(sns)})
+        if self._last_alive:
+            for sn, sample in by_sn.items():
+                by_sn[sn] = await self._with_live_powers(sample)
         return {sn: by_sn.get(sn) for sn in sns}
+
+    async def _with_live_powers(self, sample: Sample) -> Sample:
+        """Fill in the powers from getDeviceLastAlive when deviceStates has them at 0 W."""
+        r = sample.reading
+        if not sample.has_data or r.grid_w != 0 or r.ac_load_w != 0:
+            self._alive_in_use(sample.sn, False)
+            return sample
+        try:
+            live = await self._cloud.last_alive(sample.sn)
+        except (CloudError, AuthError) as exc:
+            log.debug("getDeviceLastAlive failed: %s", exc)
+            self._alive_in_use(sample.sn, False)
+            return sample
+        stamp, now = live.get("timestamp", ""), self._clock()
+        seen = self._alive_seen.get(sample.sn)
+        if seen is None or seen[0] != stamp:
+            self._alive_seen[sample.sn] = seen = (stamp, now)
+        powers = {
+            code: live[key]
+            for key, code in LAST_ALIVE_POWERS.items()
+            if live.get(key, "").strip() and code in sample.raw
+        }
+        # All 0 there too: nothing to add (a full, idle station), and nothing to log.
+        if (
+            not stamp
+            or live.get("allFieldIsNull") == "True"
+            or not any(_watts(v) for v in powers.values())
+        ):
+            self._alive_in_use(sample.sn, False)
+            return sample
+        if now - seen[1] > LAST_ALIVE_STALE_S:
+            log.debug("getDeviceLastAlive data is stale (timestamp %s)", stamp)
+            self._alive_in_use(sample.sn, False)
+            return sample
+        self._alive_in_use(sample.sn, True)
+        log.debug("%s: powers from getDeviceLastAlive (%s): %s", sample.sn, stamp, powers)
+        return Sample.from_raw(sample.sn, sample.online, {**sample.raw, **powers})
+
+    def _alive_in_use(self, sn: str, used: bool) -> None:
+        if used and sn not in self._alive_used:
+            log.info("deviceStates reports 0 W; using the powers from getDeviceLastAlive")
+            self._alive_used.add(sn)
+        elif not used and sn in self._alive_used:
+            log.info("No longer using getDeviceLastAlive for the powers")
+            self._alive_used.discard(sn)
 
 
 class MultiStateSource:

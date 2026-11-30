@@ -7,11 +7,13 @@ from typing import Any
 import aiohttp
 import pytest
 from aioresponses import aioresponses
+from yarl import URL
 
 from bluetti_grid_bot.auth import AuthExpiredError, OAuthClient, TokenManager
 from bluetti_grid_bot.cloud import (
     BIND_PATH,
     DEVICES_PATH,
+    LAST_ALIVE_PATH,
     STATES_PATH,
     BluettiCloud,
     CloudError,
@@ -518,3 +520,114 @@ async def test_multi_source_raises_when_every_site_fails(
         with pytest.raises(AuthExpiredError, match="login --station cottage"):
             await source.start()
     assert set(source.errors) == {"home", "cottage"}
+
+
+# getDeviceLastAlive fallback
+
+ZERO_POWERS = [
+    {"fnCode": "SOC", "fnValue": "96"},
+    {"fnCode": "GridAllTotalPower", "fnValue": "0"},
+    {"fnCode": "ACLoadAllTotalPower", "fnValue": "0"},
+    {"fnCode": "DCLoadAllTotalPower", "fnValue": "0"},
+    {"fnCode": "PVAllTotalPower", "fnValue": "0"},
+    {"fnCode": "ChgFullTime", "fnValue": "1"},
+]
+
+
+def _alive(stamp: str, grid: str = "1202", ac: str = "0") -> dict[str, Any]:
+    # Trimmed real answer from 2026-11-30 20:05 (Kyiv), while deviceStates said 0 W.
+    return ok(
+        {
+            "allFieldIsNull": False,
+            "timestamp": stamp,
+            "powerPvIn": "0",
+            "powerGridIn": grid,
+            "powerAcOut": ac,
+            "powerDcOut": "0",
+            "batterySoc": "96",
+            "chgFullTime": "1",
+            "wifiName": None,
+        }
+    )
+
+
+async def _started(
+    session: aiohttp.ClientSession, storage: Storage, m: aioresponses, clock: Clock, **kw: Any
+) -> PollingStateSource:
+    source = PollingStateSource(
+        make_cloud(session, storage, gateway=EU), sleep=no_sleep, clock=clock, **kw
+    )
+    m.get(EU + DEVICES_PATH, payload=_devices(_device(SN)))
+    m.post(EU + BIND_PATH, payload=ok(None))
+    await source.start()
+    return source
+
+
+async def test_last_alive_fills_in_zero_powers(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    clock = Clock()
+    with aioresponses() as m:
+        source = await _started(session, storage, m, clock)
+        m.get(states_url(EU), payload=_states((SN, "1", ZERO_POWERS)))
+        m.post(EU + LAST_ALIVE_PATH, payload=_alive("2026-11-30 20:05:35"))
+        sample = (await source.fetch())[SN]
+        alive_req = m.requests[("POST", URL(EU + LAST_ALIVE_PATH))][0]
+    assert alive_req.kwargs["json"] == {"deviceSn": SN}
+    assert sample is not None
+    assert (sample.reading.grid_w, sample.reading.ac_load_w) == (1202, 0)
+    assert sample.reading.soc == 96  # the rest still comes from deviceStates
+
+
+async def test_last_alive_not_called_when_powers_are_reported(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    reported = [{"fnCode": "GridAllTotalPower", "fnValue": "1204"}, *ZERO_POWERS[2:]]
+    with aioresponses() as m:
+        source = await _started(session, storage, m, Clock())
+        m.get(states_url(EU), payload=_states((SN, "1", reported)))
+        sample = (await source.fetch())[SN]
+        assert ("POST", URL(EU + LAST_ALIVE_PATH)) not in m.requests
+    assert sample is not None
+    assert sample.reading.grid_w == 1204
+
+
+async def test_last_alive_can_be_switched_off(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    with aioresponses() as m:
+        source = await _started(session, storage, m, Clock(), last_alive=False)
+        m.get(states_url(EU), payload=_states((SN, "1", ZERO_POWERS)))
+        sample = (await source.fetch())[SN]
+        assert ("POST", URL(EU + LAST_ALIVE_PATH)) not in m.requests
+    assert sample is not None
+    assert sample.reading.grid_w == 0
+
+
+async def test_last_alive_failure_keeps_device_states(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    with aioresponses() as m:
+        source = await _started(session, storage, m, Clock())
+        m.get(states_url(EU), payload=_states((SN, "1", ZERO_POWERS)))
+        m.post(EU + LAST_ALIVE_PATH, payload={"msgCode": -2, "message": "deviceSn empty"})
+        sample = (await source.fetch())[SN]
+    assert sample is not None
+    assert sample.reading.grid_w == 0
+
+
+async def test_last_alive_stale_timestamp_is_ignored(
+    session: aiohttp.ClientSession, storage: Storage
+) -> None:
+    clock = Clock()
+    with aioresponses() as m:
+        source = await _started(session, storage, m, clock)
+        m.get(states_url(EU), payload=_states((SN, "1", ZERO_POWERS)), repeat=True)
+        m.post(EU + LAST_ALIVE_PATH, payload=_alive("2026-11-30 20:05:35"), repeat=True)
+        first = (await source.fetch())[SN]
+        clock.now += 301  # the same timestamp for over 5 minutes
+        stale = (await source.fetch())[SN]
+    assert first is not None
+    assert first.reading.grid_w == 1202
+    assert stale is not None
+    assert stale.reading.grid_w == 0
