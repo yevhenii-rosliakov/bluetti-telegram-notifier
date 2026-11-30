@@ -287,7 +287,12 @@ class Formatter:
                 lines.append(t("status_ac_load", value=_num(r.ac_load_w)))
             if r.dc_load_w:
                 lines.append(t("status_dc_load", value=_num(r.dc_load_w)))
-            lines.append(t("status_grid_in", value=_num(r.grid_w)))
+            if not r.grid_w and r.time_to_full_min is not None:
+                # The cloud reports the grid input as 0 W while charging at times.
+                full = self.duration(timedelta(minutes=r.time_to_full_min))
+                lines.append(t("status_grid_in_charging", full=full))
+            else:
+                lines.append(t("status_grid_in", value=_num(r.grid_w)))
             if r.ac_on is False:
                 lines.append(t("status_ac_off_warning"))
             if r.ac_eco:

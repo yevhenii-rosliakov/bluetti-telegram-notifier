@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import os
 import stat
+from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -198,6 +199,17 @@ def test_status_on_grid_with_fixture() -> None:
     assert "Station online: yes" in text
     assert "Last successful poll: 15:30" in text
     assert "Runtime" not in text  # only shown on battery
+
+
+def test_status_grid_input_while_charging() -> None:
+    # The cloud reports the grid input as 0 W while charging at times.
+    state = DeviceState(SN, baseline_pending=False, power=GridState.GRID, power_since=at(0))
+    charging = Reading(soc=57, grid_w=0, ac_load_w=0, dsg_minutes=0, chg_minutes=47)
+    text = fmt().status([view(state, charging)], at(91), auth_expired=False)
+    assert "Grid input: charging (full in ≈ 47 min)" in text
+    reported = replace(charging, grid_w=1204)
+    text = fmt().status([view(state, reported)], at(91), auth_expired=False)
+    assert "Grid input: 1204 W" in text
 
 
 def test_status_on_battery_zero_load_reads_as_small() -> None:
