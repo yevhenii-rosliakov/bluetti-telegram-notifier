@@ -33,6 +33,7 @@
   "status_ac_load_small": "Load on station outlets: under {value} W",
   "status_dc_load": "DC load: {value} W",
   "status_grid_in": "Grid input: {value} W",
+  "status_grid_in_charging": "Grid input: charging (full in ≈ {full})",
   "status_ac_off_warning": "⚠️ The station's AC output is off: its outlets will not be powered during an outage.",
   "status_ac_eco_warning": "⚠️ AC ECO is on: the AC output may switch itself off at low load and will not switch back on. Turning it off is recommended.",
   "status_online": "Station online: {value}",

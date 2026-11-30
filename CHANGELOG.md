@@ -43,6 +43,8 @@ All notable changes to this project are documented here. The format follows
   full, AC / DC output and ECO mode, expired logins.
 
 ### Changed
+- `/status` shows "Grid input: charging (full in ≈ …)" instead of "0 W" when the station
+  is charging but the cloud reports the grid input as 0 W.
 - `/status` shows the outlet load as "under 70 W" instead of "0 W" during an outage: the
   station reports small loads as 0 W.
 - A cloud answer with SOC 0 % and every power reading at 0 is the cloud's placeholder,
