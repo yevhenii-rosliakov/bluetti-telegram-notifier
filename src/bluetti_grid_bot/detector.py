@@ -183,16 +183,25 @@ def classify(
             return Classification(None, "ACLoadAllTotalPower unknown")
         if load < load_thr:
             # The station reports small loads (seen: anything under about 80 W) as 0 W.
+            # It also reports the grid input as 0 W while charging at times, so a
+            # time-to-full estimate means it is charging, i.e. the grid is back.
             if (
                 power is GridState.BATTERY
                 and grid is not None
                 and reading.soc is not None
                 and reading.soc < _CHARGES_BELOW_SOC
+                and reading.time_to_full_min is None
             ):
                 return Classification(
                     GridState.BATTERY,
                     f"AC load {_fmt(load)} W < {_fmt(load_thr)}, but SOC {_fmt(reading.soc)} % "
                     "and not charging: still no grid",
+                )
+            if reading.time_to_full_min is not None:
+                return Classification(
+                    GridState.GRID,
+                    f"AC load {_fmt(load)} W < {_fmt(load_thr)} and charging "
+                    f"({reading.time_to_full_min} min to full): grid is back",
                 )
             return Classification(
                 GridState.GRID, f"AC load {_fmt(load)} W < {_fmt(load_thr)}: house runs from grid"
