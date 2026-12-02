@@ -77,6 +77,7 @@
   "schedule_none": "📅 No more planned outages in the published schedule (group {group})",
   "schedule_unknown": "📅 The schedule for today is not published (group {group})",
   "schedule_notice": "ℹ️ {text}",
+  "schedule_status_EmergencyShutdowns": "emergency outages, the schedule does not apply",
   "schedule_unavailable": "The outage schedule is not available yet (SCHEDULE_PROVIDER is off, or the source is unreachable).",
   "schedule_title": "📅 Outage schedule, group {group}",
   "schedule_not_published": "The schedule for today is not published yet.",
