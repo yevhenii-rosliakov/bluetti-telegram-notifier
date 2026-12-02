@@ -428,9 +428,7 @@ class Formatter:
             text = t("schedule_none", group=schedule.group)
         else:
             text = t("schedule_unknown", group=schedule.group)
-        if schedule.notice:
-            text += "\n" + t("schedule_notice", text=schedule.notice)
-        return text
+        return "\n".join([text, *self._schedule_notices(schedule)])
 
     def _slot_time(self, slot: Slot, now: datetime) -> str:
         day = slot.start.astimezone(self.tz).date()
@@ -448,9 +446,25 @@ class Formatter:
                 lines += ["", self._schedule_day(schedule, day, today)]
         if not any(d >= today for d in schedule.days):
             lines += ["", t("schedule_not_published")]
-        if schedule.notice:
-            lines += ["", t("schedule_notice", text=schedule.notice)]
+        if notices := self._schedule_notices(schedule):
+            lines += ["", *notices]
         return "\n".join(lines)
+
+    def _schedule_notices(self, schedule: Schedule) -> list[str]:
+        """Provider notes: day statuses (translated, days with one status joined), free text."""
+        t = self.t
+        by_status: dict[str, list[str]] = {}
+        for day, status in schedule.day_statuses:
+            by_status.setdefault(status, []).append(f"{day:%d.%m}")
+        texts = []
+        for status, days in by_status.items():
+            key = f"schedule_status_{status}"
+            label = t(key)
+            text = f"{', '.join(days)}: {status if label == key else label}"
+            texts.append(t("schedule_notice", text=text))
+        if schedule.notice:
+            texts.append(t("schedule_notice", text=schedule.notice))
+        return texts
 
     def _schedule_day(self, schedule: Schedule, day: date, today: date) -> str:
         t = self.t

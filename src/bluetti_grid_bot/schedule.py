@@ -74,8 +74,11 @@ class Schedule:
     slots: tuple[Slot, ...]
     # Days the schedule is published for (a day without slots = no outages planned).
     days: tuple[date, ...]
-    # Text from the provider, e.g. "emergency outages, the schedules do not apply".
+    # Free text from the provider, e.g. "emergency outages, the schedules do not apply".
     notice: str | None = None
+    # Days the hourly schedule does not apply, with the provider's status code
+    # (Yasno "EmergencyShutdowns"); the formatter translates the code.
+    day_statuses: tuple[tuple[date, str], ...] = ()
 
     def covers(self, moment: datetime) -> bool:
         return moment.astimezone(KYIV).date() in self.days
@@ -101,6 +104,7 @@ class Schedule:
                 "slots": [[s.start.isoformat(), s.end.isoformat(), s.possible] for s in self.slots],
                 "days": [d.isoformat() for d in self.days],
                 "notice": self.notice,
+                "day_statuses": [[d.isoformat(), st] for d, st in self.day_statuses],
             }
         )
 
@@ -115,6 +119,9 @@ class Schedule:
             ),
             days=tuple(date.fromisoformat(d) for d in data["days"]),
             notice=data.get("notice"),
+            day_statuses=tuple(
+                (date.fromisoformat(d), st) for d, st in data.get("day_statuses") or []
+            ),
         )
 
 
@@ -143,7 +150,7 @@ def parse_yasno(data: Any, group: str) -> Schedule:
         raise ScheduleError(f"group {group!r} not in the Yasno schedule (known: {known}, ...)")
     slots: list[Slot] = []
     days: list[date] = []
-    notices: list[str] = []
+    statuses: list[tuple[date, str]] = []
     for key in ("today", "tomorrow"):
         day = queue.get(key)
         if not isinstance(day, dict) or not day.get("date"):
@@ -154,13 +161,13 @@ def parse_yasno(data: Any, group: str) -> Schedule:
             continue
         if status != "ScheduleApplies":
             # Emergency outages and the like: the hourly schedule does not apply.
-            notices.append(f"{on:%d.%m}: {status}")
+            statuses.append((on, str(status)))
             continue
         days.append(on)
         for s in day.get("slots") or []:
             if s.get("type") == "Definite":
                 slots.append(Slot(_at(on, int(s["start"])), _at(on, int(s["end"]))))
-    return Schedule(group, _merge(slots), tuple(days), "; ".join(notices) or None)
+    return Schedule(group, _merge(slots), tuple(days), day_statuses=tuple(statuses))
 
 
 # outage-data-ua hour states: (start minute, end minute, possible) inside the hour.

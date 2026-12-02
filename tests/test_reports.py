@@ -128,9 +128,25 @@ def test_parse_yasno_emergency_and_unknown_group() -> None:
     data = {"3.1": {"today": yasno_day("2026-11-20", "EmergencyShutdowns", [])}}
     s = parse_yasno(data, "3.1")
     assert s.days == ()
-    assert s.notice == "20.11: EmergencyShutdowns"
+    assert s.notice is None
+    assert s.day_statuses == ((date(2026, 11, 20), "EmergencyShutdowns"),)
+    assert Schedule.from_json(s.to_json()) == s
     with pytest.raises(ScheduleError, match=r"3\.2"):
         parse_yasno(YASNO, "3.2")
+
+
+def test_schedule_day_statuses_are_translated() -> None:
+    d1, d2, d3 = date(2026, 12, 2), date(2026, 12, 3), date(2026, 12, 4)
+    s = Schedule(
+        "35.1",
+        (),
+        (),
+        day_statuses=((d1, "EmergencyShutdowns"), (d2, "EmergencyShutdowns"), (d3, "Mystery")),
+    )
+    text = fmt("uk").schedule(s, at(0))
+    assert "ℹ️ 02.12, 03.12: екстрені відключення, графік не діє" in text
+    assert "ℹ️ 04.12: Mystery" in text  # unknown codes are shown as they are
+    assert "EmergencyShutdowns" not in text
 
 
 def test_parse_outage_data_half_hours_and_merging() -> None:

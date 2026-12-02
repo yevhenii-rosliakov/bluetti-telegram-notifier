@@ -77,6 +77,7 @@
   "schedule_none": "📅 У опублікованому графіку більше відключень немає (черга {group})",
   "schedule_unknown": "📅 Графік на сьогодні не опубліковано (черга {group})",
   "schedule_notice": "ℹ️ {text}",
+  "schedule_status_EmergencyShutdowns": "екстрені відключення, графік не діє",
   "schedule_unavailable": "Графік відключень недоступний (SCHEDULE_PROVIDER вимкнено або джерело не відповідає).",
   "schedule_title": "📅 Графік відключень, черга {group}",
   "schedule_not_published": "Графік на сьогодні ще не опубліковано.",
