@@ -16,7 +16,7 @@ jobs:
         python: ["3.12", "3.13"]
     services:
       postgres:
-        image: postgres:17-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_PASSWORD: test
         ports: ["5432:5432"]
